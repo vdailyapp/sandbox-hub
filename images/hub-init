@@ -1,0 +1,25 @@
+#!/bin/sh
+# Linux guest PID 1. No network device, inherited host environment or host mounts.
+set -eu
+export PATH=/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin
+mount -t proc -o nosuid,nodev,noexec proc /proc
+mount -t sysfs -o nosuid,nodev,noexec sysfs /sys
+[ -c /dev/null ] || mount -t devtmpfs -o nosuid devtmpfs /dev
+mkdir -p /dev/pts /dev/shm
+mount -t devpts -o nosuid,noexec,mode=0620,gid=5,ptmxmode=0666 devpts /dev/pts
+mount -t tmpfs -o nosuid,nodev,size=64m,mode=1777 tmpfs /dev/shm
+mount -t tmpfs -o nosuid,nodev,size=64m,mode=0755 tmpfs /run
+mount -t tmpfs -o nosuid,nodev,size=512m,mode=1777 tmpfs /tmp
+ip link set lo up
+mount -t ext4 -o nosuid,nodev /dev/vdb /home
+# Online growth is safe after journal replay, even following an unclean shutdown.
+if [ ! -e /home/.expanded ]; then
+  resize2fs /dev/vdb
+  mkdir -p /home/agent /home/node_modules /home/target
+  chown 1000:1000 /home/agent /home/node_modules /home/target
+  chmod 0700 /home/agent /home/node_modules /home/target
+  touch /home/.expanded
+fi
+/usr/bin/tini -s -- /sbin/hub-guestd || true
+sync
+poweroff -f

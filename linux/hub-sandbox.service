@@ -1,0 +1,26 @@
+[Unit]
+Description=Sandbox Hub Firecracker launcher
+After=local-fs.target
+
+[Service]
+Type=exec
+EnvironmentFile=/etc/hub-sandbox.conf
+ExecStart=/var/lib/hub-sandbox/hub-sandbox ${HUB_UID} ${VM_UID_1} ${VM_UID_2}
+RuntimeDirectory=hub-sandbox
+RuntimeDirectoryMode=0711
+StateDirectory=hub-sandbox
+StateDirectoryMode=0700
+Delegate=cpu memory pids
+KillMode=control-group
+Restart=on-failure
+TimeoutStopSec=5
+NoNewPrivileges=yes
+PrivateNetwork=yes
+ProtectHome=yes
+ProtectSystem=full
+RestrictAddressFamilies=AF_UNIX
+LimitCORE=0
+UMask=0022
+
+[Install]
+WantedBy=multi-user.target

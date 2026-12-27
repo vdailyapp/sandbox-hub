@@ -1,0 +1,12 @@
+/target/
+/dist/
+/guest/guest
+/linux/linux
+__pycache__/
+*.pyc
+*.ext4
+*.pem
+*.key
+*.der
+.env
+.DS_Store
