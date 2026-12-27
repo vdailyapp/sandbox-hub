@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"github.com/hanwen/go-fuse/v2/fs"
+	"github.com/hanwen/go-fuse/v2/fuse"
 )
 
 func TestCodexMountTargets(t *testing.T) {
@@ -85,7 +86,9 @@ func TestProjectMount(t *testing.T) {
 	opts.AllowOther = false
 	mounted := t.TempDir()
 	host := filepath.Join(filepath.Dir(sock), "repo")
-	server, err := fs.Mount(mounted, &node{broker: client}, opts)
+	// Keep default_permissions enabled for runners whose account differs from the guest.
+	owner := fuse.Owner{Uid: uint32(os.Geteuid()), Gid: uint32(os.Getegid())}
+	server, err := fs.Mount(mounted, &node{broker: client, owner: owner}, opts)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,6 +136,12 @@ func TestProjectMount(t *testing.T) {
 	check(err)
 	check(f.Sync())
 	check(f.Close())
+	info, err := os.Stat(tmp)
+	check(err)
+	stat := info.Sys().(*syscall.Stat_t)
+	if stat.Uid != owner.Uid || stat.Gid != owner.Gid {
+		t.Fatalf("nested file owner: %d:%d, want %d:%d", stat.Uid, stat.Gid, owner.Uid, owner.Gid)
+	}
 	check(os.Rename(tmp, target))
 	read(filepath.Join(host, "mẫu.txt"), data)
 	read(target, data)

@@ -39,12 +39,12 @@ type attr struct {
 	Mode, Nsec       uint32
 }
 
-func (a attr) fuse() fuse.Attr {
+func (a attr) fuse(owner fuse.Owner) fuse.Attr {
 	return fuse.Attr{
 		Ino: a.Ino, Size: a.Size, Blocks: (a.Size + 511) / 512, Mode: a.Mode, Nlink: 1,
 		Mtime: a.Mtime, Ctime: a.Mtime, Atime: a.Mtime, Mtimensec: a.Nsec,
 		Ctimensec: a.Nsec, Atimensec: a.Nsec, Blksize: 4096,
-		Owner: fuse.Owner{Uid: agentID, Gid: agentID},
+		Owner: owner,
 	}
 }
 
@@ -129,10 +129,11 @@ func cache(name string) (attr, bool) {
 type node struct {
 	fs.Inode
 	broker *files
+	owner  fuse.Owner
 }
 
 func (n *node) child(ctx context.Context, a attr, out *fuse.EntryOut) *fs.Inode {
-	out.Attr = a.fuse()
+	out.Attr = a.fuse(n.owner)
 	// Reuse only parent directory lookups during a walk. The broker still
 	// revalidates the root and each component on every operation. Keep file
 	// lookups, negative entries and contents uncached across opens.
@@ -140,7 +141,7 @@ func (n *node) child(ctx context.Context, a attr, out *fuse.EntryOut) *fs.Inode 
 		out.SetEntryTimeout(100 * time.Millisecond)
 		out.SetAttrTimeout(100 * time.Millisecond)
 	}
-	return n.NewInode(ctx, &node{broker: n.broker}, fs.StableAttr{Mode: a.Mode & syscall.S_IFMT, Ino: a.Ino})
+	return n.NewInode(ctx, &node{broker: n.broker, owner: n.owner}, fs.StableAttr{Mode: a.Mode & syscall.S_IFMT, Ino: a.Ino})
 }
 
 func (n *node) lookup(name string, fh fs.FileHandle) (attr, syscall.Errno) {
@@ -170,7 +171,7 @@ func (n *node) Lookup(ctx context.Context, name string, out *fuse.EntryOut) (*fs
 func (n *node) Getattr(_ context.Context, fh fs.FileHandle, out *fuse.AttrOut) syscall.Errno {
 	a, e := n.lookup(n.Path(n.Root()), fh)
 	if e == 0 {
-		out.Attr = a.fuse()
+		out.Attr = a.fuse(n.owner)
 	}
 	return e
 }
@@ -186,7 +187,7 @@ func (n *node) Setattr(_ context.Context, fh fs.FileHandle, in *fuse.SetAttrIn, 
 	}
 	res, e := n.broker.call(r)
 	if e == 0 {
-		out.Attr = res.attr.fuse()
+		out.Attr = res.attr.fuse(n.owner)
 	}
 	return e
 }
@@ -306,7 +307,8 @@ func mountOptions(readonly bool) *fs.Options {
 }
 
 func (f *files) mount(readonly bool) error {
-	if _, err := fs.Mount(workspace, &node{broker: f}, mountOptions(readonly)); err != nil {
+	root := &node{broker: f, owner: fuse.Owner{Uid: agentID, Gid: agentID}}
+	if _, err := fs.Mount(workspace, root, mountOptions(readonly)); err != nil {
 		return err
 	}
 	// These mountpoints are synthetic, so host caches are never read or modified.
